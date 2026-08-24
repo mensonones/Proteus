@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- OpenCode MCP server failing to start under GUI clients (e.g. OpenCode Desktop).
+  `proteus opencode install` generated `"command": ["proteus-mcp"]`, which relies
+  on the launcher's PATH. GUI apps are started from the desktop environment and do
+  not inherit the shell/nvm PATH, so the bare `proteus-mcp` bin (and its
+  `env node` shebang) could not be resolved and OpenCode reported the server as
+  `unavailable` / `failed`. The generator now emits an absolute
+  `[node, <dist/mcp.js>]` command that launches regardless of the client's PATH;
+  the OpenCode doctor/validation and smoke test accept both the new and legacy
+  forms.
+
 ## 2.3.0 - 2026-08-18
 
 ### Added

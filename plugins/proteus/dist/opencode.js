@@ -160,9 +160,14 @@ function installOpenCodeConfig(targetRoot, assetsRoot, result, options) {
     const config = existing.value ?? {};
     config.$schema = typeof config.$schema === "string" ? config.$schema : "https://opencode.ai/config.json";
     config.mcp = isObject(config.mcp) ? config.mcp : {};
+    // Launch the MCP server via absolute node + absolute mcp.js instead of the
+    // bare `proteus-mcp` bin. GUI clients (e.g. OpenCode Desktop) are started from
+    // the desktop environment and do NOT inherit the shell/nvm PATH, so a bare
+    // `proteus-mcp` (and its `env node` shebang) is not resolvable and the server
+    // fails to spawn. Absolute paths work regardless of the launcher's PATH.
     config.mcp.proteus = {
         type: "local",
-        command: ["proteus-mcp"],
+        command: [process.execPath, node_path_1.default.resolve(__dirname, "mcp.js")],
         enabled: true,
         timeout: 15000
     };
@@ -341,7 +346,11 @@ function hasProteusMcp(config) {
     if (!config || !isObject(config.mcp))
         return false;
     const proteus = config.mcp.proteus;
-    return isObject(proteus) && proteus.type === "local" && Array.isArray(proteus.command) && proteus.command.includes("proteus-mcp") && proteus.enabled !== false;
+    if (!isObject(proteus) || proteus.type !== "local" || !Array.isArray(proteus.command) || proteus.enabled === false)
+        return false;
+    // Accept both the legacy bare-bin form (`proteus-mcp`) and the absolute
+    // node + mcp.js form emitted for GUI-safe launching.
+    return proteus.command.some((entry) => typeof entry === "string" && (entry.includes("proteus-mcp") || entry.endsWith("mcp.js")));
 }
 function hasProteusInstructions(config) {
     if (!config || !Array.isArray(config.instructions))

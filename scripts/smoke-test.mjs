@@ -139,7 +139,12 @@ try {
     throw new Error("opencode install did not write opencode.json");
   }
   const opencodeConfig = JSON.parse(fs.readFileSync(path.join(opencodeRoot, "opencode.json"), "utf8"));
-  if (opencodeConfig.mcp?.proteus?.command?.[0] !== "proteus-mcp") {
+  const proteusMcpCommand = opencodeConfig.mcp?.proteus?.command;
+  // Accept the GUI-safe absolute node + mcp.js form and the legacy proteus-mcp bin.
+  if (
+    !Array.isArray(proteusMcpCommand) ||
+    !proteusMcpCommand.some((entry) => typeof entry === "string" && (entry.includes("proteus-mcp") || entry.endsWith("mcp.js")))
+  ) {
     throw new Error("opencode install did not configure Proteus MCP");
   }
   for (const requiredOpenCodeAsset of [

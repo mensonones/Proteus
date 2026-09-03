@@ -72,7 +72,7 @@ try {
     "--next",
     "verify active-state links",
     "--contract-signature",
-    "status=compliant,agent=release-validation"
+    "{\"status\":\"compliant\",\"signedBy\":\"release-validation\",\"attackerModel\":\"authorized tester\",\"heuristicCoverage\":\"release validation\",\"antiSlopCheck\":\"pass\",\"deviations\":[],\"deviationRepair\":\"none\"}"
   ]);
   run(process.execPath, [newCli, "record", "hypothesis", "--root", tmpRoot, "--title", "Release validation hypothesis", "--primitive", "state transition"]);
   run(process.execPath, [newCli, "record", "evidence", "--root", tmpRoot, "--title", "Release validation evidence", "--body", "release validation evidence body"]);

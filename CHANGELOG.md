@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.4.0 - 2026-09-03
+
+### Changed
+
+- Chimera now copies injected skills into each session, preventing symlink-based
+  cross-session interference and keeping OpenCode skill state isolated.
+
+### Added
+
+- Structured duplicate-coverage search now deduplicates repeated sources and
+  searches surfaces, hypotheses, branches, and decisions alongside findings.
+- Added explicit hypothesis status transitions through CLI and MCP with typed
+  statuses and `fromStatus`/`toStatus` output.
+- Added `proteus_review_record_status` to detect decisions that still need an
+  explicit lifecycle reconciliation.
+- Campaign completion and branch promotion now require a compliant checkpoint
+  contract signature; legacy hypothesis statuses remain readable.
+
 ## 2.3.1 - 2026-09-03
 
 ### Fixed

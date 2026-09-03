@@ -42,6 +42,8 @@ function smokeEnv(extra = {}) {
     PROTEUS_GLOBAL_EXPORTS_DIR: path.join(globalRoot, "exports"),
     PROTEUS_CHIMERA_CONFIG_PATH: path.join(globalRoot, "chimera", "config.json"),
     PROTEUS_ALLOW_MOCK_OPENCODE: extra.PROTEUS_ALLOW_MOCK_OPENCODE ?? "1",
+    OPENCODE_SERVER_PASSWORD: extra.OPENCODE_SERVER_PASSWORD ?? "smoke-opencode-password",
+    OPENCODE_SERVER_USERNAME: extra.OPENCODE_SERVER_USERNAME ?? "smoke-user",
     PROTEUS_CHIMERA_PORT_START: String(43000 + (process.pid % 1000))
   };
 }

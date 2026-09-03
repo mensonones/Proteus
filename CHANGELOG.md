@@ -1,8 +1,13 @@
 # Changelog
 
-## Unreleased
+## 2.3.1 - 2026-09-03
 
 ### Fixed
+
+- Chimera health-check and HTTP control requests now authenticate with
+  `OPENCODE_SERVER_USERNAME` and `OPENCODE_SERVER_PASSWORD` when the managed
+  `opencode serve` requires HTTP Basic Auth. This prevents a protected
+  `/session` endpoint from being reported as unhealthy and blocking Chimera.
 
 - OpenCode MCP server failing to start under GUI clients (e.g. OpenCode Desktop).
   `proteus opencode install` generated `"command": ["proteus-mcp"]`, which relies

@@ -2469,11 +2469,16 @@ const url = process.argv[1];
 const method = process.argv[2];
 const body = process.argv[3] ? JSON.parse(process.argv[3]) : undefined;
 const timeoutMs = Number(process.argv[4] || 10000);
+const password = process.env.OPENCODE_SERVER_PASSWORD;
+const username = process.env.OPENCODE_SERVER_USERNAME || "opencode";
+const headers = password
+  ? { authorization: "Basic " + Buffer.from(username + ":" + password).toString("base64"), ...(body === undefined ? {} : { "content-type": "application/json" }) }
+  : (body === undefined ? undefined : { "content-type": "application/json" });
 const controller = new AbortController();
 const timer = setTimeout(() => controller.abort(), timeoutMs);
 fetch(url, {
   method,
-  headers: body === undefined ? undefined : { "content-type": "application/json" },
+  headers,
   body: body === undefined ? undefined : JSON.stringify(body),
   signal: controller.signal
 }).then(async (response) => {

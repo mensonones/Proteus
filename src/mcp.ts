@@ -44,7 +44,7 @@ import {
   type ChimeraSwarmPlan
 } from "./chimera";
 import { resolveTargetRoot } from "./paths";
-import type { AgentCodename, BranchStatus, CampaignStatus, ChimeraAccessMode, ChimeraMessageKind, ChimeraStatus, RoiFactors, RoundStatus } from "./types";
+import type { AgentCodename, BranchStatus, CampaignStatus, ChimeraAccessMode, ChimeraMessageKind, ChimeraStatus, HypothesisStatus, RoiFactors, RoundStatus } from "./types";
 
 type JsonRpcId = string | number | null;
 type JsonObject = Record<string, unknown>;
@@ -1143,6 +1143,25 @@ const tools: ToolDefinition[] = [
       })
   },
   {
+    name: "proteus_update_hypothesis",
+    title: "Update Hypothesis Status",
+    description: "Explicitly update a structured hypothesis status and return the previous and new status.",
+    inputSchema: schema(
+      { root: stringProp(), id: { oneOf: [{ type: "integer", minimum: 1 }, { type: "string", pattern: "^(?:H|h)?[1-9][0-9]*$" }] }, status: { type: "string", enum: ["live", "candidate", "watchlist", "discarded", "promoted_to_poc", "report_grade"] } },
+      ["root", "id", "status"]
+    ),
+    handler: (input) => withDb(str(input.root), (db) => {
+      const id = parseHypothesisId(input.id);
+      const before = db.getHypothesis(id);
+      if (!before) throw new Error(`Hypothesis not found: H${id}`);
+      const hypothesis = db.updateHypothesis({ id, status: parseHypothesisStatus(str(input.status)) });
+      return toolEnvelope(
+        { entityType: "hypothesis", entityId: id, transition: { fromStatus: before.status, toStatus: hypothesis.status }, hypothesis },
+        { stateDelta: { created: [], linked: [], updated: [{ entityType: "hypothesis", entityId: id }] } }
+      );
+    })
+  },
+  {
     name: "proteus_record_evidence",
     title: "Record Evidence",
     description: "Record evidence such as command output, PoC result, negative control, docs/intel note, or code-reading fact.",
@@ -1178,6 +1197,13 @@ const tools: ToolDefinition[] = [
           }
         );
       })
+  },
+  {
+    name: "proteus_review_record_status",
+    title: "Review Record Status",
+    description: "Check whether newer decisions exist than the last explicit status reconciliation for a structured record.",
+    inputSchema: schema({ root: stringProp(), entityType: stringProp("hypothesis, hypothesis_branch, surface, round, or campaign"), entityId: numberProp() }, ["root", "entityType", "entityId"]),
+    handler: (input) => withDb(str(input.root), (db) => ({ ok: true, review: db.reviewRecordStatus(str(input.entityType), num(input.entityId, 0)) }))
   },
   {
     name: "proteus_record_decision",
@@ -1888,6 +1914,20 @@ function listRecords(
 
 function schema(properties: JsonObject, required: string[] = []): JsonObject {
   return { type: "object", properties, required, additionalProperties: true };
+}
+
+function parseHypothesisId(value: unknown): number {
+  if (typeof value === "number" && Number.isInteger(value) && value > 0) return value;
+  if (typeof value === "string") {
+    const match = /^(?:H)?([1-9][0-9]*)$/i.exec(value.trim());
+    if (match) return Number(match[1]);
+  }
+  throw new Error("Hypothesis id must be a positive integer or H-prefixed id");
+}
+
+function parseHypothesisStatus(value: string): HypothesisStatus {
+  if (["live", "candidate", "watchlist", "discarded", "promoted_to_poc", "report_grade"].includes(value)) return value as HypothesisStatus;
+  throw new Error("Hypothesis status must be one of: live, candidate, watchlist, discarded, promoted_to_poc, report_grade");
 }
 
 function stringProp(description?: string): JsonObject {

@@ -43,7 +43,7 @@ import { planRound, renderRoundPlan } from "./planner";
 import { renderAgentPrompt } from "./prompts";
 import { ROLE_ORDER, ROLES, normalizeAgentCodename, validRoleList } from "./roles";
 import { ensureDir, exportsDir, resolveTargetRoot } from "./paths";
-import type { AgentCodename, BranchStatus, CampaignStatus, ChimeraAccessMode, ChimeraMessageKind, ChimeraStatus, HypothesisInput, JsonValue, RoiFactors, RoundStatus, SurfaceStatus } from "./types";
+import type { AgentCodename, BranchStatus, CampaignStatus, ChimeraAccessMode, ChimeraMessageKind, ChimeraStatus, HypothesisInput, HypothesisStatus, JsonValue, RoiFactors, RoundStatus, SurfaceStatus } from "./types";
 
 interface ParsedArgs {
   command: string[];
@@ -1011,6 +1011,14 @@ function cmdList(db: ProteusDb, subcommand: string | undefined, parsed: ParsedAr
 
 function cmdUpdate(db: ProteusDb, subcommand: string | undefined, parsed: ParsedArgs): void {
   requireInitialized(db);
+  if (subcommand === "hypothesis") {
+    const id = requiredHypothesisId(parsed, "id");
+    const before = db.getHypothesis(id);
+    if (!before) throw new Error(`Hypothesis not found: H${id}`);
+    const updated = db.updateHypothesis({ id, status: requiredHypothesisStatus(parsed, "status") });
+    console.log(JSON.stringify({ ok: true, entityType: "hypothesis", entityId: id, transition: { fromStatus: before.status, toStatus: updated.status }, hypothesis: updated }, null, 2));
+    return;
+  }
   if (subcommand === "surface") {
     db.updateSurface({
       id: requiredNumber(parsed, "id"),
@@ -1042,7 +1050,7 @@ function cmdUpdate(db: ProteusDb, subcommand: string | undefined, parsed: Parsed
     console.log(`Updated ${result.updated} rounds from ${from} to ${status}${result.keptId ? `; kept R${result.keptId} as ${from}` : ""}`);
     return;
   }
-  throw new Error("update requires one of: surface, round, rounds");
+  throw new Error("update requires one of: hypothesis, surface, round, rounds");
 }
 
 function cmdQuery(db: ProteusDb, subcommand: string | undefined, parsed: ParsedArgs): void {
@@ -1286,6 +1294,21 @@ function requiredNumber(parsed: ParsedArgs, key: string): number {
   const value = getNumber(parsed, key);
   if (value === undefined) throw new Error(`Missing --${key}`);
   return value;
+}
+
+function requiredHypothesisId(parsed: ParsedArgs, key: string): number {
+  const value = requiredString(parsed, key).trim();
+  const match = /^(?:H)?([1-9][0-9]*)$/i.exec(value);
+  if (!match) throw new Error(`--${key} must be a positive hypothesis id such as 8 or H8`);
+  return Number(match[1]);
+}
+
+function requiredHypothesisStatus(parsed: ParsedArgs, key: string): HypothesisStatus {
+  const status = requiredString(parsed, key);
+  if (["live", "candidate", "watchlist", "discarded", "promoted_to_poc", "report_grade"].includes(status)) {
+    return status as HypothesisStatus;
+  }
+  throw new Error(`--${key} must be one of: live, candidate, watchlist, discarded, promoted_to_poc, report_grade`);
 }
 
 function getBoolean(parsed: ParsedArgs, key: string): boolean {

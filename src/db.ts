@@ -16,6 +16,7 @@ import type {
   DecisionInput,
   EvidenceInput,
   HypothesisInput,
+  HypothesisStatus,
   JsonValue,
   RoiFactors,
   RoundStatus,
@@ -200,6 +201,9 @@ export class ProteusDb {
         now,
         input.id
       );
+    const status = input.status ?? current.status;
+    this.indexFts("surface", input.id, `${status}\n${current.name}\n${current.description}\n${input.revisitCondition ?? current.revisitCondition}`);
+    if (input.status !== undefined) this.markRecordStatusReconciled("surface", input.id, status);
   }
 
   getSurface(id: number): SurfaceRow | null {
@@ -252,6 +256,23 @@ export class ProteusDb {
       .prepare("SELECT * FROM hypotheses ORDER BY score DESC, id ASC")
       .all()
       .map(toHypothesisRow);
+  }
+
+  getHypothesis(id: number): HypothesisRow | null {
+    const row = this.db.prepare("SELECT * FROM hypotheses WHERE id = ?").get(id) as Row | undefined;
+    return row ? toHypothesisRow(row) : null;
+  }
+
+  updateHypothesis(input: { id: number; status: HypothesisStatus }): HypothesisRow {
+    const current = this.getHypothesis(input.id);
+    if (!current) throw new Error(`Hypothesis not found: H${input.id}`);
+    const now = nowIso();
+    this.db.prepare("UPDATE hypotheses SET status = ?, updated_at = ? WHERE id = ?").run(input.status, now, input.id);
+    const updated = this.getHypothesis(input.id);
+    if (!updated) throw new Error(`Hypothesis not found after update: H${input.id}`);
+    this.indexFts("hypothesis", updated.id, `${updated.status}\n${updated.title}\n${updated.primitive}\n${updated.attackerBoundary}\n${updated.impactClaim}`);
+    this.markRecordStatusReconciled("hypothesis", updated.id, updated.status);
+    return updated;
   }
 
   listEvidence(): EvidenceRow[] {
@@ -406,6 +427,7 @@ export class ProteusDb {
     const current = this.getCampaign(input.id);
     if (!current) throw new Error(`Campaign not found: ${input.id}`);
     const status = input.status ?? current.status;
+    if (status === "completed" && current.status !== "completed") this.requireCompliantCampaignCheckpoint(input.id, "complete campaign");
     const now = nowIso();
     const closedAt = status === "completed" || status === "superseded" ? now : current.closedAt || null;
     const currentStateSummary = input.currentStateSummary ?? current.currentStateSummary;
@@ -419,6 +441,7 @@ export class ProteusDb {
       )
       .run(status, currentStateSummary, recentLearningSummary, now, closedAt, input.id);
     this.indexFts("campaign", input.id, `${status}\n${current.title}\n${current.objective}\n${currentStateSummary}\n${recentLearningSummary}`);
+    if (input.status !== undefined) this.markRecordStatusReconciled("campaign", input.id, status);
     if (input.eventSummary) {
       this.addCampaignEvent({
         campaignId: input.id,
@@ -624,6 +647,10 @@ export class ProteusDb {
     contractSignature: JsonValue;
     summary?: string;
   }): number {
+    const attestation = validateCheckpointContractSignature(input.contractSignature);
+    if (!attestation.valid) {
+      throw new Error(`Invalid checkpoint contractSignature: ${[...attestation.missingFields.map((field) => `missing ${field}`), ...attestation.errors].join("; ")}`);
+    }
     const now = nowIso();
     const result = this.db
       .prepare(
@@ -756,6 +783,9 @@ export class ProteusDb {
     const current = this.getHypothesisBranch(input.id);
     if (!current) throw new Error(`Hypothesis branch not found: B${input.id}`);
     const status = input.status ?? current.status;
+    if (status === "promoted" && current.status !== "promoted" && current.campaignId) {
+      this.requireCompliantCampaignCheckpoint(current.campaignId, `promote branch B${current.id}`);
+    }
     const now = nowIso();
     this.db
       .prepare("UPDATE hypothesis_branches SET status = ?, updated_at = ? WHERE id = ?")
@@ -767,6 +797,7 @@ export class ProteusDb {
       updated.id,
       `${updated.status}\n${updated.title}\n${updated.hypothesis}\n${updated.attackPrimitive}\n${updated.whyNonObvious}`
     );
+    if (input.status !== undefined) this.markRecordStatusReconciled("hypothesis_branch", updated.id, updated.status);
     if (updated.campaignId) {
       this.addCampaignEvent({
         campaignId: updated.campaignId,
@@ -804,6 +835,15 @@ export class ProteusDb {
       recentCheckpoints: checkpoints,
       links
     };
+  }
+
+  private requireCompliantCampaignCheckpoint(campaignId: number, action: string): void {
+    const latest = this.listCampaignCheckpoints(campaignId, 1)[0];
+    if (!latest) throw new Error(`Cannot ${action}: campaign C${campaignId} has no contract-attested checkpoint.`);
+    const attestation = validateCheckpointContractSignature(latest.contractSignature);
+    if (!attestation.valid || attestation.status !== "compliant") {
+      throw new Error(`Cannot ${action}: latest checkpoint K${latest.id} is not contract-compliant.`);
+    }
   }
 
   addRound(round: {
@@ -860,6 +900,7 @@ export class ProteusDb {
       .prepare("UPDATE rounds SET outcome = ?, completed_at = ? WHERE id = ?")
       .run(status, completedAt, input.id);
     this.indexFts("round", input.id, `${status}\n${current.objective}\n${current.currentUnderstanding}`);
+    if (input.status !== undefined) this.markRecordStatusReconciled("round", input.id, status);
   }
 
   updateRoundsByStatus(input: { from: RoundStatus; status: RoundStatus; keepLatest?: boolean }): { updated: number; keptId: number | null } {
@@ -967,21 +1008,48 @@ export class ProteusDb {
   queryCoverage(query: string, limit = 10): CoverageRow[] {
     const queryTerms = tokenize(query);
     if (queryTerms.length === 0) return [];
-    const requiredOverlap = queryTerms.length <= 2 ? queryTerms.length : Math.min(4, Math.ceil(queryTerms.length * 0.35));
-    const rows = this.coverageCandidates()
+    const requiredOverlap = queryTerms.length <= 2 ? queryTerms.length : Math.max(2, Math.ceil(queryTerms.length * 0.35));
+    const scored = this.coverageCandidates()
       .map((candidate) => scoreCoverageCandidate(candidate, query, queryTerms))
       .filter((candidate) => candidate.matchedTerms.length >= requiredOverlap || candidate.phraseMatched)
       .filter(isActionableCoverageResult)
-      .sort((a, b) => b.score - a.score || entityRank(a.entityType) - entityRank(b.entityType))
-      .slice(0, limit);
+      .sort((a, b) => b.score - a.score || entityRank(a.entityType) - entityRank(b.entityType));
+    const collapsed = new Map<string, ScoredCoverageCandidate>();
+    for (const candidate of scored) {
+      const key = candidate.dedupeKey ?? `${candidate.entityType}:${candidate.entityId}`;
+      if (!collapsed.has(key)) collapsed.set(key, candidate);
+    }
+    const rows = Array.from(collapsed.values()).slice(0, limit);
     return rows.map(({ searchText: _searchText, phraseMatched: _phraseMatched, ...row }) => row);
   }
 
   querySimilar(query: string, limit = 10): SimilarityResult {
     return {
-      duplicateCoverage: this.queryCoverage(query, Math.max(3, Math.ceil(limit / 2))),
+      duplicateCoverage: this.queryCoverage(query, limit),
       memoryMatches: this.search(query, limit)
     };
+  }
+
+  reviewRecordStatus(entityType: string, entityId: number): RecordStatusReview | null {
+    const config = statusReviewConfig(entityType);
+    if (!config) return null;
+    const row = this.db.prepare(`SELECT ${config.statusColumn} AS current_status FROM ${config.table} WHERE id = ?`).get(entityId) as Row | undefined;
+    if (!row) return null;
+    const target = requireTarget(this);
+    const reconciliation = this.db.prepare(`SELECT reconciled_decision_id FROM record_status_reconciliations WHERE target_id = ? AND entity_type = ? AND entity_id = ?`).get(target.id, config.entityType, entityId) as Row | undefined;
+    const reconciledDecisionId = Number(reconciliation?.reconciled_decision_id ?? 0);
+    const newerDecisions = this.listDecisions()
+      .filter((decision) => (decision.entityType === "branch" ? "hypothesis_branch" : decision.entityType) === config.entityType && decision.entityId === entityId)
+      .filter((decision) => decision.id > reconciledDecisionId);
+    return { entityType: config.entityType, entityId, currentStatus: String(row.current_status ?? ""), reconciledDecisionId, newerDecisionIds: newerDecisions.slice(0, 10).map((decision) => decision.id), newerDecisionCount: newerDecisions.length, pendingReview: newerDecisions.length > 0 };
+  }
+
+  private markRecordStatusReconciled(entityType: string, entityId: number, currentStatus: string): void {
+    const config = statusReviewConfig(entityType);
+    if (!config) return;
+    const target = requireTarget(this);
+    const latestDecision = this.listDecisions().find((decision) => (decision.entityType === "branch" ? "hypothesis_branch" : decision.entityType) === config.entityType && decision.entityId === entityId);
+    this.db.prepare(`INSERT INTO record_status_reconciliations (target_id, entity_type, entity_id, reconciled_decision_id, current_status, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(target_id, entity_type, entity_id) DO UPDATE SET reconciled_decision_id = excluded.reconciled_decision_id, current_status = excluded.current_status, updated_at = excluded.updated_at`).run(target.id, config.entityType, entityId, latestDecision?.id ?? 0, currentStatus, nowIso());
   }
 
   getRecord(entityType: string, entityId: number): Record<string, unknown> | null {
@@ -1850,7 +1918,44 @@ export class ProteusDb {
         status: kind,
         summary: compactSummary([row.summary]),
         searchText: compactSummary([row.kind, row.path_or_url, row.title, row.summary, row.body]),
-        baseScore: sourceCoverageWeight(kind)
+        baseScore: sourceCoverageWeight(kind),
+        dedupeKey: `source:${String(row.path_or_url).trim().toLowerCase()}`
+      });
+    }
+    for (const row of this.db.prepare("SELECT * FROM hypothesis_branches").all() as Row[]) {
+      const status = String(row.status ?? "");
+      candidates.push({
+        entityType: "hypothesis_branch", entityId: Number(row.id), title: String(row.title), status,
+        summary: compactSummary([row.hypothesis, row.attack_primitive, row.kill_conditions_json]),
+        searchText: compactSummary([row.title, row.hypothesis, row.attack_primitive, row.why_non_obvious, row.preconditions_json, row.steps_json, row.success_criteria_json, row.negative_controls_json, row.kill_conditions_json]),
+        baseScore: branchCoverageWeight(status)
+      });
+    }
+    for (const row of this.db.prepare("SELECT * FROM surfaces").all() as Row[]) {
+      const status = String(row.status ?? "");
+      candidates.push({
+        entityType: "surface", entityId: Number(row.id), title: String(row.name), status,
+        summary: compactSummary([row.description, row.revisit_condition]),
+        searchText: compactSummary([row.name, row.family, row.description, row.files_json, row.symbols_json, row.entrypoints_json, row.trust_boundaries_json, row.runtime_modes_json, row.revisit_condition]),
+        baseScore: surfaceCoverageWeight(status)
+      });
+    }
+    for (const row of this.db.prepare("SELECT * FROM hypotheses").all() as Row[]) {
+      const status = String(row.status ?? "");
+      candidates.push({
+        entityType: "hypothesis", entityId: Number(row.id), title: String(row.title), status,
+        summary: compactSummary([row.primitive, row.attacker_boundary, row.impact_claim, row.kill_criteria]),
+        searchText: compactSummary([row.title, row.primitive, row.attacker_boundary, row.impact_claim, row.heuristic_family, row.kill_criteria, row.revisit_condition]),
+        baseScore: hypothesisCoverageWeight(status)
+      });
+    }
+    for (const row of this.db.prepare("SELECT * FROM decisions").all() as Row[]) {
+      const decision = String(row.decision ?? "");
+      candidates.push({
+        entityType: "decision", entityId: Number(row.id), title: `${String(row.entity_type)}#${Number(row.entity_id)}: ${decision}`,
+        status: decision, summary: compactSummary([row.reason]),
+        searchText: compactSummary([row.entity_type, row.entity_id, row.decision, row.reason]),
+        baseScore: decisionCoverageWeight(decision)
       });
     }
     return candidates;
@@ -1878,6 +1983,7 @@ export class ProteusDb {
     changed = this.applyMigration("2026-06-27-chimera-mode", CHIMERA_SCHEMA_SQL) || changed;
     changed = this.applyChimeraOpenCodeControlMigration("2026-06-27-chimera-opencode-control") || changed;
     changed = this.applyMigration("2026-06-27-chimera-access-modes", CHIMERA_ACCESS_MODE_SCHEMA_SQL) || changed;
+    changed = this.applyMigration("2026-08-31-record-status-reconciliation", STATUS_RECONCILIATION_SCHEMA_SQL) || changed;
     if (changed || storedVersion !== CURRENT_PROTEUS_VERSION || force) {
       this.setMetadata("proteus_version", CURRENT_PROTEUS_VERSION);
     }
@@ -2321,7 +2427,7 @@ export interface HypothesisRow {
   attackerBoundary: string;
   impactClaim: string;
   heuristicFamily: string;
-  status: string;
+  status: HypothesisStatus;
   deltaStatus?: string;
   score: number;
   killCriteria: string;
@@ -2439,6 +2545,13 @@ export interface CampaignCheckpointRow {
   createdAt: string;
 }
 
+export interface ContractSignatureValidation {
+  valid: boolean;
+  status: string | null;
+  missingFields: string[];
+  errors: string[];
+}
+
 export interface HypothesisBranchRow {
   id: number;
   campaignId: number | null;
@@ -2473,6 +2586,16 @@ export interface SearchRow {
   entityType: string;
   entityId: number;
   snippet: string;
+}
+
+export interface RecordStatusReview {
+  entityType: "hypothesis" | "hypothesis_branch" | "surface" | "round" | "campaign";
+  entityId: number;
+  currentStatus: string;
+  reconciledDecisionId: number;
+  newerDecisionIds: number[];
+  newerDecisionCount: number;
+  pendingReview: boolean;
 }
 
 export interface CoverageRow {
@@ -2583,6 +2706,7 @@ interface CoverageCandidate {
   summary: string;
   searchText: string;
   baseScore: number;
+  dedupeKey?: string;
 }
 
 type ScoredCoverageCandidate = CoverageCandidate & {
@@ -2720,6 +2844,18 @@ const HYPOTHESIS_DELTA_SCHEMA_SQL = `
       ALTER TABLE hypotheses ADD COLUMN delta_status TEXT;
 `;
 
+const STATUS_RECONCILIATION_SCHEMA_SQL = `
+  CREATE TABLE IF NOT EXISTS record_status_reconciliations (
+    target_id INTEGER NOT NULL REFERENCES targets(id) ON DELETE CASCADE,
+    entity_type TEXT NOT NULL,
+    entity_id INTEGER NOT NULL,
+    reconciled_decision_id INTEGER NOT NULL DEFAULT 0,
+    current_status TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (target_id, entity_type, entity_id)
+  );
+`;
+
 const duplicateSourceKinds = new Set(["finding", "report"]);
 
 function toSourceRow(row: Row): SourceRow {
@@ -2799,7 +2935,7 @@ function toHypothesisRow(row: Row): HypothesisRow {
     attackerBoundary: String(row.attacker_boundary),
     impactClaim: String(row.impact_claim),
     heuristicFamily: String(row.heuristic_family),
-    status: String(row.status),
+    status: normalizeHypothesisStatus(String(row.status)),
     score: Number(row.score),
     killCriteria: String(row.kill_criteria ?? ""),
     revisitCondition: String(row.revisit_condition ?? "")
@@ -2837,7 +2973,7 @@ function toValidationGateRow(row: Row): ValidationGateRow {
     entityType: String(row.entity_type),
     entityId: Number(row.entity_id),
     gate: String(row.gate),
-    status: String(row.status),
+    status: normalizeHypothesisStatus(String(row.status)),
     summary: String(row.summary ?? ""),
     evidenceIds: parseJson(String(row.evidence_ids_json)) as number[],
     actor: String(row.actor),
@@ -2981,6 +3117,30 @@ function normalizeBranchStatus(value: string): BranchStatus {
     return value;
   }
   return value.length > 0 ? "blocked" : "open";
+}
+
+function normalizeHypothesisStatus(value: string): HypothesisStatus {
+  if (value === "active") return "live";
+  if (value === "testing" || value === "covered") return "candidate";
+  if (value === "killed") return "discarded";
+  if (["live", "candidate", "watchlist", "discarded", "promoted_to_poc", "report_grade"].includes(value)) {
+    return value as HypothesisStatus;
+  }
+  // Older Proteus versions allowed free-form persisted statuses. Preserve them
+  // on read; new writes through updateHypothesis are strictly typed.
+  return value as HypothesisStatus;
+}
+
+export function validateCheckpointContractSignature(signature: JsonValue): ContractSignatureValidation {
+  if (!signature || typeof signature !== "object" || Array.isArray(signature)) {
+    return { valid: false, status: null, missingFields: ["status", "signedBy", "attackerModel", "heuristicCoverage", "antiSlopCheck", "deviations", "deviationRepair"], errors: ["signature must be an object"] };
+  }
+  const value = signature as { [key: string]: JsonValue };
+  const required = ["status", "signedBy", "attackerModel", "heuristicCoverage", "antiSlopCheck", "deviations", "deviationRepair"];
+  const missingFields = required.filter((field) => value[field] === undefined || value[field] === null || value[field] === "");
+  const errors: string[] = [];
+  if (value.status !== undefined && value.status !== "compliant") errors.push("status must be compliant");
+  return { valid: missingFields.length === 0 && errors.length === 0, status: typeof value.status === "string" ? value.status : null, missingFields, errors };
 }
 
 function normalizeChimeraConfig(input: Partial<ChimeraConfig>): ChimeraConfig {
@@ -3164,6 +3324,18 @@ function sourceCoverageWeight(kind: string): number {
   return 16;
 }
 
+function branchCoverageWeight(status: string): number {
+  return ["killed", "blocked"].includes(status) ? 28 : 34;
+}
+
+function hypothesisCoverageWeight(status: string): number {
+  return ["discarded", "watchlist"].includes(status) ? 30 : 36;
+}
+
+function decisionCoverageWeight(decision: string): number {
+  return /kill|discard|reject|block/i.test(decision) ? 30 : 24;
+}
+
 function isActionableCoverageResult(candidate: ScoredCoverageCandidate): boolean {
   if (candidate.entityType !== "source") return true;
   if (candidate.kind && duplicateSourceKinds.has(candidate.kind)) return true;
@@ -3196,6 +3368,18 @@ function tableForEntity(entityType: string): string | null {
     lab: "labs"
   };
   return tables[entityType] ?? null;
+}
+
+function statusReviewConfig(entityType: string): { entityType: RecordStatusReview["entityType"]; table: string; statusColumn: string } | null {
+  const normalized = entityType === "branch" ? "hypothesis_branch" : entityType;
+  const configs: Record<string, { entityType: RecordStatusReview["entityType"]; table: string; statusColumn: string }> = {
+    hypothesis: { entityType: "hypothesis", table: "hypotheses", statusColumn: "status" },
+    hypothesis_branch: { entityType: "hypothesis_branch", table: "hypothesis_branches", statusColumn: "status" },
+    surface: { entityType: "surface", table: "surfaces", statusColumn: "status" },
+    round: { entityType: "round", table: "rounds", statusColumn: "outcome" },
+    campaign: { entityType: "campaign", table: "campaigns", statusColumn: "status" }
+  };
+  return configs[normalized] ?? null;
 }
 
 function materializeRecord(entityType: string, row: Row): Record<string, unknown> {

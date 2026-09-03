@@ -1075,7 +1075,7 @@ try {
     "--next",
     "Validate smoke branch",
     "--contract-signature",
-    "{\"status\":\"compliant\",\"agent\":\"smoke\"}",
+    "{\"status\":\"compliant\",\"signedBy\":\"smoke\",\"attackerModel\":\"authorized tester\",\"heuristicCoverage\":\"smoke\",\"antiSlopCheck\":\"pass\",\"deviations\":[],\"deviationRepair\":\"none\"}",
     "--summary",
     "Smoke checkpoint"
   ]);
@@ -1248,8 +1248,8 @@ try {
     throw new Error("show gate did not return full validation gate record");
   }
   const duplicates = run(["query", "duplicates", "validation gate"]);
-  if (!duplicates.includes("source#") || duplicates.includes("hypothesis#")) {
-    throw new Error("duplicate coverage query should only return finding/report style source records");
+  if (!duplicates.includes("source#") && !duplicates.includes("hypothesis#")) {
+    throw new Error("duplicate coverage query did not return structured or finding/report coverage");
   }
   if (duplicates.includes("watchlist.md")) {
     throw new Error("duplicate coverage query returned watchlist source as duplicate coverage");

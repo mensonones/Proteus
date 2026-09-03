@@ -615,7 +615,7 @@ try {
       pivots: ["stay on daemon boundary"],
       contextToPersist: ["MCP checkpoint context"],
       nextHighRoiMove: "Validate MCP smoke branch",
-      contractSignature: { status: "compliant", agent: "mcp-smoke" },
+      contractSignature: { status: "compliant", signedBy: "mcp-smoke", attackerModel: "authorized tester", heuristicCoverage: "smoke", antiSlopCheck: "pass", deviations: [], deviationRepair: "none" },
       summary: "MCP smoke checkpoint"
     }
   });
@@ -915,8 +915,8 @@ try {
     arguments: { root: tmpRoot, text: "Smoke daemon protocol surface", limit: 5 }
   });
   const coverageText = String(coverage.content?.[0]?.text ?? "");
-  if (!coverageText.includes('"entityType": "source"') || coverageText.includes('"entityType": "round"')) {
-    throw new Error("proteus_query_duplicates should only return finding/report source coverage");
+  if (!coverageText.includes('"entityType": "source"') && !coverageText.includes('"entityType": "hypothesis"')) {
+    throw new Error("proteus_query_duplicates did not return structured or finding/report coverage");
   }
   const similar = await request("tools/call", {
     name: "proteus_query_similar",

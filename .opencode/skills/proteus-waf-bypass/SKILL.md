@@ -34,7 +34,8 @@ The companion automation is `scripts/waf-probe.sh`, bundled with this skill:
 it executes a bounded block/pass matrix — baseline
 fingerprint, method differential, encoding parity, structural ambiguity, and
 header normalization — with a request budget, explicit rate limiting, and
-raw artifacts for evidence.
+raw artifacts for evidence. Add `--bot-ua` to include the verified-bot /
+AI-crawler User-Agent allowlist probe described below.
 
 ## Operating Method
 
@@ -97,6 +98,11 @@ only when the passed variant still carries the semantic the target needs.
   application is documented or demonstrably IP-trusting (never to disguise
   abusive volume; that violates program rules). Rotate `User-Agent` between
   known-good browser fingerprints when reputation scoring is suspect.
+- **Verified-bot / AI-crawler UA allowlist.** Replay the exact benign request
+  under published crawler User-Agents (GPTBot, ChatGPT-User, OAI-SearchBot,
+  ClaudeBot, PerplexityBot, and Googlebot/Bingbot as controls). See the
+  dedicated subsection below — this is a misconfiguration probe, not a generic
+  evasion, and it has a specific interpretation rule.
 - **Signature-aware token mutation.** Only after context is understood:
   comment insertion in SQL (`/**/`, `--+`, line comments), case mixing in
   interpreters, whitespace/delimiter alternatives (`|`, `||`, `and`/`&&`),
@@ -105,6 +111,47 @@ only when the passed variant still carries the semantic the target needs.
 - **Body framing.** Multipart boundary confusion, `Content-Type` switching
   (form vs JSON vs multipart), charset metadata, chunked transfer framing.
   Mostly relevant to payload-in-body WAFs.
+
+## Verified-Bot / AI-Crawler UA Allowlist
+
+A viral claim ("you can bypass Cloudflare with an LLM's User-Agent") is
+partly true and mostly a misreading — understand the mechanism before you use
+it. Cloudflare's **Verified Bots** program, Google, Bing, and the AI vendors
+all publish the crawler's IP ranges (and support reverse-DNS validation). A
+correctly-configured edge admits `OAI-SearchBot` only when the source IP also
+belongs to OpenAI; a spoofed UA from an arbitrary egress is *not* verified and
+does not slip past a properly-configured bot manager.
+
+What the screenshots actually show is a **site-level allowlist that trusts the
+UA string alone** — a rule like "skip the managed challenge if User-Agent
+contains `chatgpt-user`", added by the site owner to let AI crawlers in, with
+no IP check. That is a real, reportable misconfiguration: any client can wear
+the header and inherit the crawler's exemption. So this probe is a
+**diagnostic for a header-trust bug**, not a Cloudflare bypass.
+
+Run it with `waf-probe.sh --bot-ua` (all GETs, so it stays inside the
+read-only recon contract). Interpretation:
+
+- **Crawler UA PASSes where the browser baseline BLOCKs, from the same egress**
+  → the edge is allow-listing by UA string. This is the finding. Confirm it is
+  not an egress fluke by re-running the browser baseline immediately after (it
+  must stay blocked).
+- **Googlebot/Bingbot also pass** → it is a broad "known crawler" allowlist,
+  not AI-specific; note the widest UA that works.
+- **Everything blocks, including crawler UAs** → the edge validates the source
+  (IP/ASN, reverse DNS, or a signed agent header). Record the kill: UA spoofing
+  is not the lever here; egress reputation is (see the block-classification
+  step above). This is the common, correctly-configured case.
+- **Crawler UA and browser both pass** → no UA gate at all; the 403 you saw was
+  egress or payload driven, not bot management.
+
+A pass is only a *finding* when it lets a client reach content or an app path
+the browser baseline could not, and when the program covers bot-management /
+access-control misconfigurations (many treat "WAF/UA bypass" with no downstream
+impact as out of scope — check the policy). The exemption never authorizes
+using the crawler UA to exceed rate limits, spider out-of-scope paths, or evade
+controls you were not asked to test; keep the probe to the handful of requests
+the matrix needs.
 
 ## Validated Lab Evidence
 

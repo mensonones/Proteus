@@ -10,7 +10,7 @@
 # Usage:
 #   waf-probe.sh -u <url> [-p <payload>] [-k <param>] [-b <body>] [-n <budget>]
 #                [-r <rate>] [-o <outdir>] [-A <ua>] [-P <proxychains-conf>]
-#                [--xff] [--no-proxy] [--tag <tag>] [-h]
+#                [--xff] [--bot-ua] [--no-proxy] [--tag <tag>] [-h]
 #
 # Semantics:
 #   - Baseline request fingerprints the deny layer (Server header, deny-body
@@ -28,6 +28,14 @@
 #     probes and cost ~12 extra requests.
 #   - -b <body> sends a request body (form-urlencoded) for POST/PUT method
 #     differential probes; the payload variants apply to the body param too.
+#   - --bot-ua adds a verified-bot / AI-crawler User-Agent allowlist family:
+#     the SAME benign request is replayed under known crawler UA strings
+#     (GPTBot, ChatGPT-User, OAI-SearchBot, ClaudeBot, PerplexityBot, plus
+#     Googlebot/Bingbot controls). A crawler UA that PASSes where the browser
+#     baseline BLOCKs means the edge trusts the UA STRING instead of validating
+#     the crawler's published IP ranges / reverse DNS — a header-allowlist
+#     misconfiguration, not a Cloudflare-wide bypass. Diagnostic only; the pass
+#     does not authorize using that UA to exceed rate limits or evade controls.
 #
 # Exit codes: 0 = app-level responses observed despite a blocked baseline
 #                 (bypass candidate), 1 = no bypass, 2 = usage/error.
@@ -38,16 +46,18 @@ PAYLOAD=""
 KEY=""
 BODY=""
 BUDGET=24
+BUDGET_SET=0
 RATE=0.5
 OUTDIR=""
 UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0"
 PX_CONF="${PROXYCHAINS_CONF:-}"
 USE_PROXY=1
 XFF=0
+BOT_UA=0
 TAG="$(date +%H%M%S)"
 MARKER="zqx17"
 
-usage() { sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -55,12 +65,13 @@ while [ $# -gt 0 ]; do
     -p) PAYLOAD="$2"; shift 2 ;;
     -k) KEY="$2"; shift 2 ;;
     -b) BODY="$2"; shift 2 ;;
-    -n) BUDGET="$2"; shift 2 ;;
+    -n) BUDGET="$2"; BUDGET_SET=1; shift 2 ;;
     -r) RATE="$2"; shift 2 ;;
     -o) OUTDIR="$2"; shift 2 ;;
     -A) UA="$2"; shift 2 ;;
     -P) PX_CONF="$2"; shift 2 ;;
     --xff) XFF=1; shift ;;
+    --bot-ua) BOT_UA=1; shift ;;
     --no-proxy) USE_PROXY=0; shift ;;
     --tag) TAG="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
@@ -78,6 +89,27 @@ if [ -z "$OUTDIR" ]; then
   OUTDIR="/tmp/waf-probe-$TAG"
 fi
 mkdir -p "$OUTDIR"
+
+# Verified-bot / AI-crawler User-Agent strings (family H, opt-in via --bot-ua).
+# Real published crawler UAs, kept as "label|ua" entries. Googlebot and bingbot
+# are controls: they are the oldest UA-allowlisted crawlers, so if THEY pass but
+# a browser is blocked, the edge is allow-listing search crawlers by string.
+BOT_UAS=(
+  "gptbot|Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.1; +https://openai.com/gptbot"
+  "chatgpt-user|Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot"
+  "oai-searchbot|Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot"
+  "claudebot|Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ClaudeBot/1.0; +claudebot@anthropic.com"
+  "claude-user|Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; Claude-User/1.0; +Claude-User@anthropic.com"
+  "perplexitybot|Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot"
+  "googlebot|Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
+  "bingbot|Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)"
+)
+
+# --bot-ua adds len(BOT_UAS) benign GETs. Grow the default budget to fit them so
+# they are not silently dropped, but never shrink a budget the user set with -n.
+if [ "$BOT_UA" = "1" ] && [ "$BUDGET_SET" = "0" ]; then
+  BUDGET=$((BUDGET + ${#BOT_UAS[@]} + 1))
+fi
 
 PV_RAW="${PAYLOAD:-$MARKER}"
 
@@ -257,6 +289,11 @@ awk 'NF && !seen[$0]++ { print substr($0,1,80); n++ } n>=4 { exit }' "$OUTDIR/01
 grep -ai '^set-cookie:' "$OUTDIR/01_benign.hdr" | sed 's/^[Ss]et-[Cc]ookie:\s*\([^=;]*\).*/\1/' | tr -d '\r' >> "$FP_FILE" || true
 
 SUSPECT_FP_FILE="$OUTDIR/suspect-fingerprint.txt"
+# Default the suspect status: classify() reads $SP_BCK on every 4xx/5xx, but it
+# is only assigned in the -p payload branch below. Without a payload (e.g. a
+# --bot-ua-only run) it must exist so `set -u` does not abort the matrix; "000"
+# never equals a real status, so the server-token BLOCK rule stays inert.
+SP_BCK="000"
 BLOCKED_BASE=0
 if [ -n "$PAYLOAD" ]; then
   SUSPECT="$(req suspect "$(probe_url "$PV_RAW")" GET)"
@@ -419,6 +456,19 @@ run headers UA-rotate "$(probe_url "$PV")" GET -A "curl/8.0"
 run headers Accept-json "$(probe_url "$PV")" GET -H "Accept: application/json"
 if [ "$XFF" = "1" ]; then
   run headers XFF-echo "$(probe_url "$PV")" GET -H "X-Forwarded-For: 127.0.0.1"
+fi
+
+# family H: verified-bot / AI-crawler User-Agent allowlist (opt-in --bot-ua).
+# Replays the SAME probe under known crawler UAs. A crawler UA that PASSes while
+# the browser baseline BLOCKs means the edge trusts the UA string rather than
+# validating the crawler's published IP ranges / reverse DNS. Real verified-bot
+# programs (Cloudflare "Verified Bots", Googlebot) confirm the source IP, so a
+# pass here is a header-allowlist misconfiguration on the site, not a bypass of
+# the WAF vendor. All GETs, so it stays within the read-only recon contract.
+if [ "$BOT_UA" = "1" ]; then
+  for entry in "${BOT_UAS[@]}"; do
+    run botua "${entry%%|*}" "$(probe_url "$PV")" GET -A "${entry#*|}"
+  done
 fi
 
 # family E: body framing / content-type smuggling (needs a param name).

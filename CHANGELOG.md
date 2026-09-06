@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.5.0 - 2026-09-06
+
+### Added
+
+- `waf-bypass` gains an opt-in `--bot-ua` probe family that replays the benign
+  baseline under published crawler User-Agents (GPTBot, ChatGPT-User,
+  OAI-SearchBot, ClaudeBot, Claude-User, PerplexityBot, with Googlebot/bingbot
+  controls) to detect edges that allow-list AI crawlers by UA string instead of
+  validating their published IP ranges — a header-trust misconfiguration, not a
+  Cloudflare bypass. The skill documents the interpretation rules and caveat.
+
+### Fixed
+
+- `waf-probe.sh` no longer aborts under `set -u` on payload-less runs against a
+  blocked baseline: `classify()` read `$SP_BCK` before it was assigned outside
+  the `-p` branch. It now defaults to `000`, keeping the server-token block rule
+  inert.
+
 ## 2.4.0 - 2026-09-03
 
 ### Changed

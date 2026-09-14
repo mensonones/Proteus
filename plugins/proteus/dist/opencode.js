@@ -4,6 +4,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.SKILL_ALIASES = void 0;
+exports.resolveOpenCodeConfigPath = resolveOpenCodeConfigPath;
 exports.installOpenCodeSupport = installOpenCodeSupport;
 exports.doctorOpenCodeSupport = doctorOpenCodeSupport;
 const node_fs_1 = __importDefault(require("node:fs"));
@@ -88,12 +89,22 @@ exports.SKILL_ALIASES = [
         description: "Orchestrate a complete 360-degree Proteus review: logic-and-edge-case-review, defensive-security-review, and performance-scale-review sequentially."
     }
 ];
+function resolveOpenCodeConfigPath(targetRoot) {
+    const jsonPath = node_path_1.default.join(targetRoot, "opencode.json");
+    const jsoncPath = node_path_1.default.join(targetRoot, "opencode.jsonc");
+    if (node_fs_1.default.existsSync(jsonPath))
+        return jsonPath;
+    if (node_fs_1.default.existsSync(jsoncPath))
+        return jsoncPath;
+    return jsonPath;
+}
 function installOpenCodeSupport(root, options = {}) {
     const targetRoot = options.global ? (0, paths_1.openCodeGlobalConfigDir)() : node_path_1.default.resolve(root ?? process.cwd());
     const assetsRoot = options.global ? targetRoot : node_path_1.default.join(targetRoot, ".opencode");
+    const configPath = resolveOpenCodeConfigPath(targetRoot);
     const result = {
         root: targetRoot,
-        configPath: node_path_1.default.join(targetRoot, "opencode.json"),
+        configPath,
         created: [],
         updated: [],
         skipped: [],
@@ -111,7 +122,7 @@ function installOpenCodeSupport(root, options = {}) {
 function doctorOpenCodeSupport(root, options = {}) {
     const targetRoot = options.global ? (0, paths_1.openCodeGlobalConfigDir)() : node_path_1.default.resolve(root ?? process.cwd());
     const assetsRoot = options.global ? targetRoot : node_path_1.default.join(targetRoot, ".opencode");
-    const configPath = node_path_1.default.join(targetRoot, "opencode.json");
+    const configPath = resolveOpenCodeConfigPath(targetRoot);
     const configRead = readJsonConfig(configPath);
     const result = {
         root: targetRoot,
@@ -131,15 +142,16 @@ function doctorOpenCodeSupport(root, options = {}) {
         ok: false,
         advisories: []
     };
+    const configName = node_path_1.default.basename(configPath);
     const installHint = options.global ? "proteus opencode install --global" : "proteus opencode install --root <path>";
     if (!result.config.exists)
-        result.advisories.push(`opencode.json is missing. Run \`${installHint}\`.`);
+        result.advisories.push(`${configName} is missing. Run \`${installHint}\`.`);
     if (result.config.exists && !result.config.validJson)
-        result.advisories.push("opencode.json is not valid JSON. Proteus will not modify JSONC/commented configs automatically.");
+        result.advisories.push(`${configName} is not valid JSON. Proteus will not modify JSONC/commented configs automatically.`);
     if (!result.config.hasProteusMcp)
-        result.advisories.push("opencode.json does not enable the Proteus MCP server.");
+        result.advisories.push(`${configName} does not enable the Proteus MCP server.`);
     if (!result.config.hasProteusInstructions)
-        result.advisories.push("opencode.json does not reference the Proteus OpenCode instructions.");
+        result.advisories.push(`${configName} does not reference the Proteus OpenCode instructions.`);
     for (const required of exports.SKILL_ALIASES.map((item) => item.target)) {
         if (!result.assets.skills.includes(required))
             result.advisories.push(`Missing OpenCode skill: ${required}`);
@@ -150,11 +162,11 @@ function doctorOpenCodeSupport(root, options = {}) {
     return result;
 }
 function installOpenCodeConfig(targetRoot, assetsRoot, result, options) {
-    const configPath = node_path_1.default.join(targetRoot, "opencode.json");
+    const configPath = resolveOpenCodeConfigPath(targetRoot);
     const existing = readJsonConfig(configPath);
     if (node_fs_1.default.existsSync(configPath) && !existing.ok) {
         result.skipped.push(configPath);
-        result.advisories.push("Existing opencode.json is not valid JSON. Add the Proteus MCP and instructions manually or rerun with --force to replace it.");
+        result.advisories.push(`Existing ${node_path_1.default.basename(configPath)} is not valid JSON. Add the Proteus MCP and instructions manually or rerun with --force to replace it.`);
         return;
     }
     const config = existing.value ?? {};
@@ -178,8 +190,15 @@ function installOpenCodeConfig(targetRoot, assetsRoot, result, options) {
     config.instructions = instructions;
     config.permission = isObject(config.permission) ? config.permission : {};
     config.permission.skill = isObject(config.permission.skill) ? config.permission.skill : {};
-    config.permission.skill["proteus*"] = "allow";
-    writeManagedFile(configPath, `${JSON.stringify(config, null, 2)}\n`, result, options);
+    const nextContent = `${JSON.stringify(config, null, 2)}\n`;
+    if (node_fs_1.default.existsSync(configPath)) {
+        const current = node_fs_1.default.readFileSync(configPath, "utf8");
+        if (current !== nextContent) {
+            const backup = `${configPath}.proteus-backup-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+            node_fs_1.default.copyFileSync(configPath, backup);
+        }
+    }
+    writeManagedFile(configPath, nextContent, result, options);
 }
 function installOpenCodeInstructions(assetsRoot, result, options) {
     const specialistNames = exports.SKILL_ALIASES.map((alias) => alias.target).filter((target) => target !== "proteus");
@@ -329,11 +348,67 @@ function writeManagedFile(filePath, content, result, options) {
     node_fs_1.default.writeFileSync(filePath, content);
     (existed ? result.updated : result.created).push(filePath);
 }
+function stripJsoncComments(text) {
+    let insideString = false;
+    let escape = false;
+    let insideSingleComment = false;
+    let insideBlockComment = false;
+    let result = "";
+    for (let i = 0; i < text.length; i++) {
+        const char = text[i];
+        const next = text[i + 1];
+        if (insideSingleComment) {
+            if (char === "\n" || char === "\r") {
+                insideSingleComment = false;
+                result += char;
+            }
+            continue;
+        }
+        if (insideBlockComment) {
+            if (char === "*" && next === "/") {
+                insideBlockComment = false;
+                i++;
+            }
+            continue;
+        }
+        if (insideString) {
+            result += char;
+            if (escape) {
+                escape = false;
+            }
+            else if (char === "\\") {
+                escape = true;
+            }
+            else if (char === '"') {
+                insideString = false;
+            }
+            continue;
+        }
+        if (char === '"') {
+            insideString = true;
+            result += char;
+            continue;
+        }
+        if (char === "/" && next === "/") {
+            insideSingleComment = true;
+            i++;
+            continue;
+        }
+        if (char === "/" && next === "*") {
+            insideBlockComment = true;
+            i++;
+            continue;
+        }
+        result += char;
+    }
+    return result.replace(/,(\s*[}\]])/g, "$1");
+}
 function readJsonConfig(filePath) {
     if (!node_fs_1.default.existsSync(filePath))
         return { ok: true, value: null };
     try {
-        const parsed = JSON.parse(node_fs_1.default.readFileSync(filePath, "utf8"));
+        const raw = node_fs_1.default.readFileSync(filePath, "utf8");
+        const parsed = JSON.parse(stripJsoncComments(raw));
         if (!isObject(parsed))
             return { ok: false, value: null };
         return { ok: true, value: parsed };

@@ -66,18 +66,18 @@ targets.
 
 ## Network Operations
 
-Tor must be ephemeral — installed on demand, bootstrapped as the coordinator's
-first tool action, used during the round, and removed when the campaign ends or
-the coordinator delegates teardown.
+Tor and proxychains provide operational privacy and stealth when available, but their use is optional. If Tor or proxychains is not installed on the system, research proceeds directly without proxying.
+
+When Tor is used, it must be ephemeral — bootstrapped on demand, used during the round, and removed when the campaign ends or the coordinator delegates teardown.
 
 ### Lifecycle
 
-*Bootstrap (first coordinator tool action, before inspection or MCP calls):*
+*Bootstrap (coordinator initial action):*
 ```bash
 bash .opencode/scripts/tor-ephemeral.sh bootstrap
 ```
 
-If the bundled script is not reachable, inline the steps:
+If the bundled script is not reachable and Tor is desired, inline the steps:
 ```bash
 # install if missing (apt/dnf/pacman/brew)
 if ! command -v tor &>/dev/null; then sudo apt-get install -y tor proxychains4; fi
@@ -93,29 +93,28 @@ PXCONF=/tmp/tor-ephemeral/proxychains-runtime.conf
 printf 'strict_chain\nproxy_dns\nremote_dns_subnet 224\n[ProxyList]\nsocks5 127.0.0.1 %s\n' "$TOR_SOCKS_PORT" > "$PXCONF"
 ```
 
-*Route every outbound call through proxychains only (force the pinned config
-with `-f "$PXCONF"` so the configured port is honored):*
+*Routing outbound calls:*
+- If Tor/proxychains is installed and active, route outbound calls through `proxychains4` (force the pinned config with `-f "$PXCONF"` so the configured port is honored):
 ```bash
 proxychains4 -f "$PXCONF" curl ...
 proxychains4 -f "$PXCONF" wget ...
 proxychains4 -f "$PXCONF" python3 script.py
 ```
-
 Do **NOT** export `ALL_PROXY` or `HTTP_PROXY` — they conflict with
-proxychains and cause connection failures. proxychains hooks all network
-syscalls (curl, wget, python requests, Go net/http) at the libc level.
+proxychains and cause connection failures.
+- If Tor or proxychains is NOT installed, run commands directly (`curl ...`, `wget ...`, `python3 ...`). Proceed without treating the lack of Tor as a blocker.
 
-*Verify circuit (optional, once per bootstrap):*
+*Verify circuit (optional, once per bootstrap when Tor is active):*
 ```bash
 proxychains4 -f "$PXCONF" curl -s https://check.torproject.org/api/ip | grep -i '"IsTor":\s*true'
 ```
 
-*Teardown (during scrub — mandatory before returning):*
+*Teardown (during scrub when Tor was used):*
 ```bash
 bash .opencode/scripts/tor-ephemeral.sh stop
 ```
 
-*Full purge (end of campaign or coordinator signal):*
+*Full purge (end of campaign or coordinator signal, when installed):*
 ```bash
 bash .opencode/scripts/tor-ephemeral.sh purge   # stop + apt-get purge
 ```
@@ -123,18 +122,10 @@ bash .opencode/scripts/tor-ephemeral.sh purge   # stop + apt-get purge
 ### Rules
 
 - Tor must not persist as a system service after the research round ends.
-- The data directory (`/tmp/tor-ephemeral`) must be removed during scrub.
+- The data directory (`/tmp/tor-ephemeral`) must be removed during scrub if created.
 - `ALL_PROXY`, `HTTP_PROXY`, `HTTPS_PROXY` must be unset during scrub.
-- If Tor is blocked by the target or unavailable after install, record the
-  limitation explicitly and mark the dependency as a blocker, then follow the
-  Authorized Direct Egress subsection below. Do not silently continue and do not
-  auto-fall back to clearnet.
-- **Never use the host's built-in web fetch tool** (`webfetch`, `WebFetch`,
-  `fetch_url`, or equivalent). These bypass the OS network stack and cannot
-  be proxied through Tor. Every outbound HTTP/HTTPS request must go through
-  `proxychains4 curl` (or `proxychains4 wget`, `proxychains4 python3`) via
-  bash. If the host only exposes `webfetch` and no bash tool is available,
-  record the limitation as a blocker — do not use `webfetch` as a fallback.
+- If Tor is installed but blocked by the target edge WAF, follow the Authorized Direct Egress subsection below. If Tor/proxychains was not installed in the first place, proceed with direct connections without blocking.
+- When Tor is active, do not use the host's built-in web fetch tool (`webfetch`, `WebFetch`, `fetch_url`, or equivalent) as they bypass the OS network stack and do not pass through Tor. Use bash `curl`/`wget` instead.
 - **Enforcement mode (opt-in, OFF by default — do not enable reflexively):**
   A kernel-level lockdown that DROPs all non-Tor outbound traffic. It is a
   blunt, host-wide instrument: it cuts the **entire machine** off the internet,
@@ -289,9 +280,9 @@ trace may persist on disk longer than strictly necessary.
     elsewhere by mistake.
 7. **Environment holdovers**: before returning, confirm no proxy env vars
     (`ALL_PROXY`, `HTTP_PROXY`, `HTTPS_PROXY`) or credential env vars remain set.
-8. **Ephemeral Tor**: kill the tor process, delete the data directory
+8. **Ephemeral Tor (if used)**: kill the tor process, delete the data directory
     (`/tmp/tor-ephemeral`), and remove the PID file. On campaign end or
-    coordinator signal, also purge the tor and proxychains packages. Use:
+    coordinator signal, also purge the tor and proxychains packages (if installed). Use:
     ```bash
     bash .opencode/scripts/tor-ephemeral.sh stop  # every scrub
     bash .opencode/scripts/tor-ephemeral.sh purge # end of campaign

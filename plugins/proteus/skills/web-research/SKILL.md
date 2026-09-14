@@ -14,12 +14,9 @@ program rules. Prefer local or explicitly authorized targets for active probes.
 
 ## Network Routing
 
-All outbound probes and web requests must be routed through Tor/Proxychains.
-Prefix every network tool invocation with `proxychains4` (for example
-`proxychains4 curl ...`). Do **not** export `ALL_PROXY`, `HTTP_PROXY`, or
-`HTTPS_PROXY`: they conflict with proxychains and cause connection failures.
-Never probe targets directly without the proxy layer unless explicitly
-authorized and documented.
+When Tor and proxychains are installed, outbound probes and web requests should be routed through Tor/Proxychains by prefixing network tool invocations with `proxychains4` (for example `proxychains4 curl ...`). Do **not** export `ALL_PROXY`, `HTTP_PROXY`, or `HTTPS_PROXY`: they conflict with proxychains and cause connection failures.
+
+If Tor or proxychains is NOT installed, proceed directly without proxying (e.g. direct `curl`, `wget`). The absence of Tor/proxychains is not a blocker.
 
 If the WAF blocks Tor exits wholesale (403 across in-scope assets on multiple
 exits), do not silently go direct and do not fall back to archives/DNS as if the

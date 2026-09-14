@@ -115,10 +115,12 @@ PV_RAW="${PAYLOAD:-$MARKER}"
 
 CURL_BIN=(curl -sk)
 if [ "$USE_PROXY" = "1" ]; then
-  if [ -n "$PX_CONF" ]; then
-    CURL_BIN=(proxychains4 -f "$PX_CONF" curl -sk)
-  else
-    CURL_BIN=(proxychains4 curl -sk)
+  if command -v proxychains4 >/dev/null 2>&1; then
+    if [ -n "$PX_CONF" ]; then
+      CURL_BIN=(proxychains4 -f "$PX_CONF" curl -sk)
+    else
+      CURL_BIN=(proxychains4 curl -sk)
+    fi
   fi
 fi
 

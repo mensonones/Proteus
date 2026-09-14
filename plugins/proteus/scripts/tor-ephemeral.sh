@@ -38,10 +38,15 @@ EOF
 
 # Run a command through proxychains4 with the port-correct config forced via -f,
 # so requests always target $TOR_SOCKS_PORT instead of the system default.
+# If proxychains4 is not installed, runs the command directly.
 run_proxychains() {
-  local conf
-  conf=$(ensure_proxychains_conf)
-  proxychains4 -f "$conf" "$@"
+  if command -v proxychains4 &>/dev/null; then
+    local conf
+    conf=$(ensure_proxychains_conf)
+    proxychains4 -f "$conf" "$@"
+  else
+    "$@"
+  fi
 }
 
 install_tor() {
@@ -50,8 +55,8 @@ install_tor() {
     return 0
   fi
   
-  log "WARNING: tor or proxychains4 not found."
-  log "Automatic package installation is disabled. Proceeding without attempting to install."
+  log "NOTICE: tor or proxychains4 not found."
+  log "Automatic package installation is disabled. Proceeding without Tor/proxychains."
   return 1
 }
 
@@ -106,6 +111,10 @@ wait_for_bootstrap() {
 }
 
 check_ip() {
+  if ! command -v tor &>/dev/null || ! command -v proxychains4 &>/dev/null; then
+    log "tor or proxychains4 is not installed. Direct egress is active."
+    return 0
+  fi
   log "verifying exit IP through Tor..."
   local ip
   ip=$(run_proxychains -q curl -s --max-time 15 https://check.torproject.org/api/ip 2>/dev/null || true)
@@ -300,7 +309,12 @@ require_root() {
 }
 
 bootstrap() {
-  install_tor && start_ephemeral
+  if install_tor; then
+    start_ephemeral
+  else
+    log "Tor/proxychains not installed. Proceeding with direct connections."
+    return 0
+  fi
 }
 
 teardown() {

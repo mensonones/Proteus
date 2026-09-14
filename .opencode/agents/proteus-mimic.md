@@ -12,10 +12,11 @@ Only treat a divergence as security-relevant if it affects an attacker boundary,
 authority decision, data exposure, isolation, replay, or documented security
 contract.
 
-Network: route any outbound requests (e.g. pulling Docker images, fetching
-runtime metadata, or downloading adapters) through Tor by prefixing each command
-with `proxychains4`. Do not export `ALL_PROXY`/`HTTP_PROXY`/`HTTPS_PROXY` — they
-conflict with proxychains and break connections.
+Network: if Tor and proxychains are installed, route any outbound requests (e.g.
+pulling Docker images, fetching runtime metadata, or downloading adapters)
+through Tor by prefixing each command with `proxychains4` (do not export
+`ALL_PROXY`/`HTTP_PROXY`/`HTTPS_PROXY`). If Tor or proxychains is not installed,
+proceed directly without it.
 
 Compare where relevant:
 

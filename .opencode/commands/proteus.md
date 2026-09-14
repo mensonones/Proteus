@@ -86,14 +86,13 @@ target-specific vulnerability claims.
 
 ## Network and Anonymization (Ephemeral Tor)
 
-**CRITICAL MANDATORY FIRST STEP**: You MUST execute the Tor bootstrap script via bash as your VERY FIRST tool call in this session.
-You are strictly FORBIDDEN from using any MCP tools (e.g., `proteus_record_surface`, `proteus_plan_round`, etc.) or making any plans until you have successfully executed the bootstrap script and established the circuit.
+Tor and proxychains provide operational privacy and stealth when available, but their use is optional. If Tor or proxychains is not installed on the system, proceed directly without proxying.
 
 ### Bootstrap
 ```bash
 bash .opencode/scripts/tor-ephemeral.sh bootstrap
 ```
-Starts the circuit (or uses the global one) and waits for 100% bootstrap. This is the mandatory first step. It does **not** touch the host firewall.
+Starts the circuit (or uses the global one) and waits for bootstrap if Tor/proxychains is installed. If Tor or proxychains is not installed, the script logs a notice and proceeds cleanly without proxying; research continues with direct connections. It does **not** touch the host firewall.
 
 ### Enforcement (opt-in, OFF by default — do NOT run reflexively)
 Do not run this as part of bootstrap. It is a kernel-level DROP-all that cuts the **entire host** off the internet — not just this campaign — and a stale rule leaves the machine unusable until relaxed. Proxychains routing already isolates traffic without it. Enable it **only when the user explicitly asks** for a hard kill-switch:
@@ -104,11 +103,12 @@ sudo bash .opencode/scripts/tor-ephemeral.sh relax     # recovery / undo
 The script refuses to lock down unless Tor is already working and its uid is known, and auto-relaxes if host connectivity breaks after the rules go live. If a machine ever loses internet after a run, recover with `sudo bash .opencode/scripts/tor-ephemeral.sh relax`.
 
 ### Routing
-- Use **exclusively** `proxychains4` for all outbound requests. **Never** export `ALL_PROXY` yourself — it conflicts with proxychains and breaks connections.
-- **FORBIDDEN to use `webfetch` or host built-in fetch tools.** They bypass the OS and do not pass through Tor. All HTTP/HTTPS requests must be made via bash: `proxychains4 curl`, `proxychains4 wget`, etc.
-- Verify circuit: `proxychains4 curl -s https://check.torproject.org/api/ip`
+- When Tor and proxychains are installed: route outbound requests through `proxychains4`. **Never** export `ALL_PROXY` yourself — it conflicts with proxychains and breaks connections.
+- When Tor or proxychains is NOT installed: run tools directly (e.g. `curl`, `wget`, `python3`) without proxychains.
+- When Tor is active, do not use `webfetch` or host built-in fetch tools if you wish traffic to go through Tor (as they bypass the OS proxychains hook). If Tor is not active, standard bash fetch tools (`curl`, `wget`) are used directly.
+- Verify circuit (when Tor is active): `proxychains4 curl -s https://check.torproject.org/api/ip`
 
-### Teardown (mandatory in every scrub)
+### Teardown (scrub when Tor was used)
 ```bash
 sudo bash .opencode/scripts/tor-ephemeral.sh stop
 ```
@@ -118,10 +118,9 @@ Kills process, deletes `/tmp/tor-ephemeral`, removes iptables, unsets env vars.
 ```bash
 sudo bash .opencode/scripts/tor-ephemeral.sh purge
 ```
-stop + apt-get purge tor proxychains4 (removes from system).
+stop + apt-get purge tor proxychains4 (removes from system if installed).
 
 If the script is not accessible, follow the inline flow in the base-research-contract.
-If Tor is blocked, record it as a blocker.
 
 ## Operational Hygiene (Trace Cleanup)
 
@@ -134,9 +133,9 @@ Before every return or handoff, all agents must actively clean up traces:
 5. Prefix sensitive commands with a space to avoid shell history logging.
 6. Remove any file written outside `.vros/` (reports, labs, logs).
 7. Confirm no proxy env vars (`ALL_PROXY`, `HTTP_PROXY`, `HTTPS_PROXY`) remain set.
-8. **Kill Tor process and delete `/tmp/tor-ephemeral`.** Use the script:
+8. **Kill Tor process and delete `/tmp/tor-ephemeral` (if Tor was used).** Use the script:
    `sudo bash .opencode/scripts/tor-ephemeral.sh stop`. At the end of the campaign:
-   `sudo bash .opencode/scripts/tor-ephemeral.sh purge` (removes packages too).
+   `sudo bash .opencode/scripts/tor-ephemeral.sh purge` (removes packages too if installed).
 
 Keep research artifacts only inside `.vros/`. Never commit research output to
 public repositories. Agents failing to scrub before returning are non-compliant

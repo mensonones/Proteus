@@ -25,13 +25,13 @@ assert(!codexMcpArgs.join(" ").includes("${CLAUDE_PLUGIN_ROOT}"), "Codex plugin 
 assert(codexMcpArgs.join(" ") === "scripts/proteus-mcp.cjs", "Codex plugin MCP must launch the plugin-relative wrapper");
 assertSkill(path.join(pluginRoot, "skills", "proteus", "SKILL.md"), "proteus");
 assertSkill(path.join(pluginRoot, "skills", "continuous-vuln-research", "SKILL.md"), "continuous-vuln-research");
-const torPreflightMarker = "## Mandatory Tor Preflight";
+const torPreflightMarker = "## Tor Preflight";
 const torBootstrapCommand = "bash plugins/proteus/scripts/tor-ephemeral.sh bootstrap";
 const codexEntrypoint = fs.readFileSync(path.join(pluginRoot, "skills", "proteus", "SKILL.md"), "utf8");
 const coordinatorSkill = fs.readFileSync(path.join(pluginRoot, "skills", "continuous-vuln-research", "SKILL.md"), "utf8");
-assert(codexEntrypoint.includes(torPreflightMarker), "Codex Proteus entrypoint is missing the mandatory Tor preflight");
+assert(codexEntrypoint.includes(torPreflightMarker), "Codex Proteus entrypoint is missing the Tor preflight");
 assert(codexEntrypoint.includes(torBootstrapCommand), "Codex Proteus entrypoint is missing the Tor bootstrap command");
-assert(coordinatorSkill.includes(torPreflightMarker), "Coordinator skill is missing the mandatory Tor preflight");
+assert(coordinatorSkill.includes(torPreflightMarker), "Coordinator skill is missing the Tor preflight");
 assert(coordinatorSkill.includes(torBootstrapCommand), "Coordinator skill is missing the Tor bootstrap command");
 const roleFiles = fs.readdirSync(path.join(pluginRoot, "agents")).filter((name) => name.startsWith("proteus-") && name.endsWith(".md")).sort();
 const codexAgentFiles = fs.readdirSync(path.join(repoRoot, ".codex", "agents")).filter((name) => name.endsWith(".toml")).sort();
@@ -76,7 +76,7 @@ assert(
   "Claude Code MCP config must use CLAUDE_PLUGIN_ROOT"
 );
 const canonicalCommand = fs.readFileSync(path.join(pluginRoot, "commands", "proteus.md"), "utf8");
-assert(canonicalCommand.includes("CRITICAL MANDATORY FIRST STEP"), "Proteus command is missing the mandatory Tor-first rule");
+assert(canonicalCommand.includes("tor-ephemeral.sh bootstrap"), "Proteus command is missing the Tor bootstrap step");
 
 const openCodeConfig = readJson(path.join(repoRoot, "opencode.json"));
 assert(openCodeConfig.mcp?.proteus?.enabled, "OpenCode MCP proteus config is missing");
@@ -91,7 +91,7 @@ const openCodeSkill = fs.readFileSync(path.join(repoRoot, ".opencode", "skills",
 // path rewrite. Compare against the rewritten canonical, not the raw one.
 const expectedOpenCodeCommand = canonicalCommand.replaceAll("plugins/proteus/scripts/", ".opencode/scripts/");
 assert(openCodeCommand === expectedOpenCodeCommand, "Generated OpenCode /proteus command is stale");
-assert(openCodeSkill.includes(torPreflightMarker), "Generated OpenCode Proteus skill is missing the mandatory Tor preflight");
+assert(openCodeSkill.includes(torPreflightMarker), "Generated OpenCode Proteus skill is missing the Tor preflight");
 const openCodeAgents = fs.readdirSync(path.join(repoRoot, ".opencode", "agents")).filter((name) => name.startsWith("proteus-") && name.endsWith(".md"));
 assert(openCodeAgents.length === roleFiles.length, "OpenCode agent count does not match canonical role contracts");
 

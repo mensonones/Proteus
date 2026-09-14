@@ -10,21 +10,20 @@ state, strategy, delegation, gates, memory, and kill/promote decisions. It does
 not contain the detailed tactics for chaining, fuzzing, codebase reading, web
 research, intelligence, or PoC construction; use the dedicated skills for those.
 
-## Mandatory Tor Preflight
+## Tor Preflight
 
-After reading this skill, make the Tor bootstrap the first tool action of every
-coordinator run, before target inspection, planning, delegation, Proteus MCP
-calls, or any outbound request:
+Run the Tor bootstrap script as an initial step:
 
 ```bash
 bash .opencode/scripts/tor-ephemeral.sh bootstrap
 ```
 
 Resolve the script from the installed Proteus plugin root when the current
-workspace is not the Proteus source repository. If bootstrap is already active,
-the script reuses it. If bootstrap cannot establish the circuit, stop and record
-the condition as a blocker. Never continue a campaign by silently skipping this
-preflight.
+workspace is not the Proteus source repository. Tor and proxychains are optional:
+if installed, the script establishes the circuit and routes requests through `proxychains4`.
+If tor or proxychains is not installed on the system, the script logs a notice and proceeds
+cleanly without proxying; research continues with direct connections. Do not treat the
+absence of Tor as a blocker.
 
 ## Core Rule
 
@@ -426,21 +425,19 @@ important recording.
 
 ## Network and Anonymization (Ephemeral Tor)
 
-Tor must be ephemeral: installed on demand, used during the round, and removed
-when the campaign ends or the coordinator delegates teardown.
+Tor and proxychains provide operational privacy and stealth when available, but their use is optional. If Tor or proxychains is not installed on the system, proceed directly without proxying.
 
 ### Bootstrap
 ```bash
 bash .opencode/scripts/tor-ephemeral.sh bootstrap
 ```
-Installs tor/proxychains if missing, starts the circuit (not as a service),
-and waits for 100% bootstrap. It deliberately does not export proxy environment
-variables; route individual commands through `proxychains4`.
+Starts the circuit (not as a service) and waits for bootstrap if Tor/proxychains is installed. If not installed, proceeds without Tor/proxychains. It deliberately does not export proxy environment variables; route individual commands through `proxychains4` when Tor is active.
 
 ### Routing
-- Use **exclusively** `proxychains4` for all outbound requests. **Never** export `ALL_PROXY` yourself — it conflicts with proxychains and breaks connections.
-- **FORBIDDEN to use `webfetch` or host built-in fetch tools.** They bypass the OS and do not pass through Tor. All HTTP/HTTPS requests must be made via bash: `proxychains4 curl`, `proxychains4 wget`, etc.
-- Verify circuit: `proxychains4 curl -s https://check.torproject.org/api/ip`
+- When Tor and proxychains are installed: route outbound requests through `proxychains4`. **Never** export `ALL_PROXY` yourself — it conflicts with proxychains and breaks connections.
+- When Tor or proxychains is NOT installed: run tools directly (e.g., `curl`, `wget`, `python3`) without proxychains.
+- When Tor is active, do not use `webfetch` or host built-in fetch tools if you wish traffic to go through Tor (as they bypass the OS proxychains hook). If Tor is not active, standard bash fetch tools (`curl`, `wget`) are used directly.
+- Verify circuit (when Tor is active): `proxychains4 curl -s https://check.torproject.org/api/ip`
 
 ### Enforcement (opt-in, OFF by default — do not enable reflexively)
 A kernel-level DROP-all for non-Tor egress. It locks down the **entire host**,
@@ -459,7 +456,7 @@ sudo bash .opencode/scripts/tor-ephemeral.sh relax
 ```
 Always relax before rebuilding circuits and during scrub.
 
-### Teardown (mandatory in every scrub)
+### Teardown (scrub when Tor was used)
 ```bash
 bash .opencode/scripts/tor-ephemeral.sh stop
 ```
@@ -469,10 +466,9 @@ Kills process, deletes `/tmp/tor-ephemeral`, removes iptables, unsets env vars.
 ```bash
 bash .opencode/scripts/tor-ephemeral.sh purge
 ```
-stop + apt-get purge tor proxychains4 (removes from system).
+stop + apt-get purge tor proxychains4 (removes from system if installed).
 
 If the script is not accessible, follow the inline flow in the base-research-contract.
-If Tor is blocked, record it as a blocker.
 
 ## Operational Hygiene (Trace Cleanup)
 

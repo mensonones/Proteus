@@ -15,11 +15,9 @@ exact queries, dates, links, and conclusions.
 
 ## Network Routing
 
-All web requests for intel gathering must go through Tor/Proxychains. Prefix
-every outbound tool call with `proxychains4` (for example `proxychains4 curl`).
-Do **not** export `ALL_PROXY`/`HTTP_PROXY`/`HTTPS_PROXY`: they conflict with
-proxychains and break connections. Do not fetch directly without the proxy
-layer.
+When Tor and proxychains are installed, web requests for intel gathering should go through Tor/Proxychains by prefixing outbound tool calls with `proxychains4` (for example `proxychains4 curl`). Do **not** export `ALL_PROXY`/`HTTP_PROXY`/`HTTPS_PROXY`: they conflict with proxychains and break connections.
+
+If Tor or proxychains is NOT installed on the host, proceed with direct connections. Do not record missing Tor/proxychains as a blocker; continue intel gathering directly.
 
 If an in-scope live surface is hidden behind an edge WAF / bot manager (403 or
 challenge across assets on multiple Tor exits), do not silently fall back to
@@ -35,8 +33,8 @@ classified block, not a substitute for classifying it.
    gates, watchlists, and campaign branches.
 3. Search primary public sources: official docs, changelogs, releases,
    advisories, CVE/GHSA records, issues, PRs, tests, commits, migration docs,
-   and maintainer comments. Route every outbound request through
-   Tor/Proxychains (`localhost:9050`).
+   and maintainer comments. Route outbound requests through
+   Tor/Proxychains (`localhost:9050`) when installed, or directly if not installed.
 4. Build a timeline: likely introduction, affected versions, fix or non-fix
    status, regression windows, and current-version relevance.
 5. Decide whether the branch is duplicate, expected behavior, known but

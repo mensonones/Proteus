@@ -38,7 +38,7 @@
   <tr>
     <td align="center"><strong>Continuous Research</strong><br />Campaigns, rounds, branches, gates, decisions, and checkpoints.</td>
     <td align="center"><strong>Durable Memory</strong><br />SQLite-backed target memory plus reusable global learnings.</td>
-    <td align="center"><strong>Agent Native</strong><br />Codex, Claude Code, and OpenCode skills with CLI and MCP runtime access.</td>
+    <td align="center"><strong>Agent Native</strong><br />Codex, Claude Code, OpenCode, and Muse skills with CLI and MCP runtime access.</td>
     <td align="center"><strong>Chimera Mode</strong><br />Optional OpenCode-backed co-agents with labs, messages, and snapshots.</td>
   </tr>
 </table>
@@ -78,12 +78,13 @@ conditions.
 
 ## Install
 
-Proteus has three install surfaces:
+Proteus has four install surfaces:
 
 - CLI/runtime: `proteus` and `proteus-mcp`
 - Codex plugin: coordinator and specialist skills plus MCP configuration
 - Claude Code plugin: `/proteus:proteus`, plugin agents, and MCP configuration
 - OpenCode project support: `/proteus`, project skills, specialist agents, and MCP configuration
+- Muse custom skills: coordinator and specialist skills in `~/workspace/custom-skills/`, driven through the CLI
 
 Install the CLI first. The plugin skills can load without it, but target memory,
 exports, labs, and MCP tools depend on the runtime commands.
@@ -140,6 +141,8 @@ Per-project (default), nested under `<path>/.opencode/`:
 ```powershell
 proteus opencode install --root C:\path\to\target
 proteus opencode doctor --root C:\path\to\target
+proteus muse install
+proteus muse doctor
 ```
 
 Global, available in every OpenCode workspace, written flat into OpenCode's
@@ -157,6 +160,24 @@ Either mode creates `opencode.json`, a `commands/proteus.md`,
 through `proteus-mcp`. Use `/proteus` inside OpenCode to start the coordinator
 workflow.
 
+### Muse
+
+Muse has no native Proteus plugin or MCP wiring. Install the coordinator
+and specialist skills into Muse's custom-skills directory instead:
+
+```bash
+proteus muse install
+proteus muse doctor
+```
+
+This writes `proteus/` and the specialist skills under
+`~/workspace/custom-skills/` (override with `--skills-dir <path>`), plus
+research templates and a generated runtime pointer so the coordinator can
+invoke this CLI even when no `proteus` bin is on PATH. In Muse, ask for
+Proteus research in plain language; the coordinator drives the CLI and
+delegates specialist fronts to Muse subagents. See
+[Muse](docs/MUSE.md) for details and limits.
+
 ## Quick Start
 
 In Codex, invoke Proteus with `@proteus`. This is the normal entrypoint because
@@ -168,7 +189,8 @@ In Claude Code, use `/proteus:proteus`. This path is experimental; for offsec-he
 research, model-side restrictions may affect some workflows.
 
 In OpenCode, install the support above (project-local or `--global`) and use
-`/proteus`.
+`/proteus`. In Muse, run `proteus muse install` once and ask Muse to use
+Proteus for the target.
 
 Example prompts:
 
@@ -200,6 +222,8 @@ proteus init --root C:\path\to\target --name target-name
 proteus status --root C:\path\to\target
 proteus opencode install --root C:\path\to\target
 proteus opencode doctor --root C:\path\to\target
+proteus muse install
+proteus muse doctor
 proteus ingest --root C:\path\to\target findings REPORTS reports docs
 proteus observe --root C:\path\to\target
 proteus plan-round --root C:\path\to\target --objective "Next high-ROI research round" --write
@@ -222,6 +246,7 @@ check explicitly.
 
 For the full runtime reference, see [Runtime usage](docs/RUNTIME_USAGE.md).
 For OpenCode setup details, see [Installation](docs/INSTALLATION.md).
+For Muse setup details, see [Muse](docs/MUSE.md).
 
 ## Chimera Mode
 
@@ -385,6 +410,7 @@ coverage against temporary targets.
 ## Documentation
 
 - [Installation](docs/INSTALLATION.md)
+- [Muse](docs/MUSE.md)
 - [Runtime usage](docs/RUNTIME_USAGE.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Chimera mode](docs/CHIMERA.md)

@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import os from "node:os";
+import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
@@ -120,7 +122,42 @@ const packageJson = readJson(path.join(repoRoot, "package.json"));
 assert(packageJson.files?.includes(".codex/"), "npm package does not include native Codex agents");
 assert(packageJson.bin?.["proteus-install-codex-agents"], "npm package does not expose the Codex agent installer");
 
-console.log("Proteus integration surface test passed: Codex, Claude Code, and OpenCode");
+// Muse surface: `proteus muse install|doctor` writes custom skills that
+// Muse discovers under ~/workspace/custom-skills/ (here: a temp dir).
+assertFile(path.join(repoRoot, "muse", "skills", "proteus", "SKILL.md"));
+assertFile(path.join(repoRoot, "docs", "MUSE.md"));
+assert(packageJson.files?.includes("muse/"), "npm package does not include the Muse skill source");
+const museSkillsDir = fs.mkdtempSync(path.join(os.tmpdir(), "proteus-muse-skills-"));
+const museCli = path.join(repoRoot, "dist", "cli.js");
+const runMuse = (args) => JSON.parse(execFileSync(process.execPath, [museCli, ...args], { encoding: "utf8" }));
+const museInstall = runMuse(["muse", "install", "--skills-dir", museSkillsDir]);
+assert(museInstall.ok, "muse install did not report ok");
+assert(museInstall.skills?.includes("proteus"), "muse install did not report the coordinator skill");
+assertSkill(path.join(museSkillsDir, "proteus", "SKILL.md"), "proteus");
+assertSkill(path.join(museSkillsDir, "proteus-chaining", "SKILL.md"), "proteus-chaining");
+assertFile(path.join(museSkillsDir, "proteus", "references", "templates", "base-research-contract.md"));
+assertFile(path.join(museSkillsDir, "proteus", "references", "runtime.md"));
+assertFile(path.join(museSkillsDir, "proteus-mobile-reversing", "scripts", "extract_mobile_artifacts.py"));
+const museDoctor = runMuse(["muse", "doctor", "--skills-dir", museSkillsDir]);
+assert(museDoctor.ok, `muse doctor did not report ok: ${JSON.stringify(museDoctor.advisories)}`);
+assert(museDoctor.coordinator?.declaresProteus, "muse doctor did not detect the coordinator skill");
+assert(museDoctor.missingSkills?.length === 0, "muse doctor reported missing skills after install");
+// Reinstall is idempotent; a locally edited skill is preserved without --force.
+const museReinstall = runMuse(["muse", "install", "--skills-dir", museSkillsDir]);
+assert(museReinstall.created?.length === 0 && museReinstall.updated?.length === 0, "muse reinstall was not idempotent");
+const museCoordinatorPath = path.join(museSkillsDir, "proteus", "SKILL.md");
+fs.appendFileSync(museCoordinatorPath, "\nLocal edit.\n");
+const museInstallNoForce = runMuse(["muse", "install", "--skills-dir", museSkillsDir]);
+assert(
+  fs.readFileSync(museCoordinatorPath, "utf8").includes("Local edit."),
+  "muse install overwrote a locally edited skill without --force"
+);
+assert(museInstallNoForce.advisories?.some((item) => item.includes("--force")), "muse install did not advise --force for the edited skill");
+runMuse(["muse", "install", "--skills-dir", museSkillsDir, "--force"]);
+assert(!fs.readFileSync(museCoordinatorPath, "utf8").includes("Local edit."), "muse install --force did not refresh the edited skill");
+fs.rmSync(museSkillsDir, { recursive: true, force: true });
+
+console.log("Proteus integration surface test passed: Codex, Claude Code, OpenCode, and Muse");
 
 function readJson(filePath) {
   assertFile(filePath);

@@ -1,7 +1,7 @@
 {
   "name": "@rafabd1/proteus",
   "version": "2.5.0",
-  "description": "A plugin for Claude Code, Codex, and OpenCode that coordinates structured, continuous vulnerability research against arbitrary codebases.",
+  "description": "A plugin for Claude Code, Codex, OpenCode, and Muse that coordinates structured, continuous vulnerability research against arbitrary codebases.",
   "type": "commonjs",
   "bin": {
     "proteus": "./dist/cli.js",
@@ -16,6 +16,7 @@
     "CHANGELOG.md",
     "dist/",
     "docs/",
+    "muse/",
     "opencode.json",
     "plugins/",
     "scripts/",
@@ -52,7 +53,8 @@
     "offensive-security",
     "codex-plugin",
     "claude-code",
-    "opencode"
+    "opencode",
+    "muse"
   ],
   "license": "GPL-3.0-or-later",
   "dependencies": {},

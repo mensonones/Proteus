@@ -1,12 +1,14 @@
 # Proteus Installation
 
-Proteus has three install surfaces:
+Proteus has four install surfaces:
 
 - CLI/runtime: the `proteus` and `proteus-mcp` commands.
 - Codex plugin: installed through a Codex plugin marketplace.
 - Claude Code plugin: `/proteus:proteus`, plugin subagents, and MCP config.
 - OpenCode project support: `/proteus`, project skills, specialist agents,
   templates, and MCP config.
+- Muse custom skills: coordinator and specialist skills in
+  `~/workspace/custom-skills/`, driven through the CLI.
 
 Install the CLI first. The plugin instructions can load without it, but target
 memory, exports, labs, and MCP tools depend on the `proteus` and `proteus-mcp`
@@ -190,6 +192,22 @@ individual generic code-review skills into `~/.claude/skills`,
 `~/.codex/skills`, and `~/.config/opencode/skills` and do not touch the
 coordinator skill, agents, command, or MCP config. `--root` and `--global`
 are mutually exclusive; `--root` is ignored when `--global` is set.
+
+## Muse Custom Skills
+
+Muse has no native Proteus plugin or MCP wiring. Install the coordinator
+and specialist skills into Muse's custom-skills directory:
+
+```bash
+proteus muse install
+proteus muse doctor
+```
+
+This writes `proteus/` and the specialist skills under
+`~/workspace/custom-skills/` (override with `--skills-dir <path>` or
+`PROTEUS_MUSE_SKILLS_DIR`), plus research templates and a generated runtime
+pointer. Existing differing files are skipped unless `--force` is given.
+See [Muse](MUSE.md) for usage and limits.
 
 ## Verify Runtime
 

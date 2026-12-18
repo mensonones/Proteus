@@ -23,6 +23,7 @@ const chimeraGeneralistRoot = fs.mkdtempSync(path.join(os.tmpdir(), "proteus-chi
 const chimeraCampaignListRoot = fs.mkdtempSync(path.join(os.tmpdir(), "proteus-chimera-campaign-list-smoke-"));
 const opencodeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "proteus-opencode-smoke-"));
 const opencodeExistingRoot = fs.mkdtempSync(path.join(os.tmpdir(), "proteus-opencode-existing-smoke-"));
+const museSkillsRoot = fs.mkdtempSync(path.join(os.tmpdir(), "proteus-muse-skills-smoke-"));
 const mockOpenCodeLauncher = createMockOpenCodeLauncher(globalRoot);
 
 function run(args, cwd = tmpRoot, extraEnv = {}) {
@@ -181,6 +182,28 @@ try {
   }
   if (fs.statSync(existingMemory).size !== existingMemoryBefore) {
     throw new Error("opencode install/doctor modified an existing Proteus memory database");
+  }
+
+  const museInstall = JSON.parse(run(["muse", "install", "--skills-dir", museSkillsRoot], museSkillsRoot));
+  if (!museInstall.ok || !museInstall.skills?.includes("proteus")) {
+    throw new Error("muse install did not report the coordinator skill");
+  }
+  for (const requiredMuseAsset of [
+    path.join(museSkillsRoot, "proteus", "SKILL.md"),
+    path.join(museSkillsRoot, "proteus-chaining", "SKILL.md"),
+    path.join(museSkillsRoot, "proteus", "references", "templates", "base-research-contract.md"),
+    path.join(museSkillsRoot, "proteus", "references", "runtime.md")
+  ]) {
+    if (!fs.existsSync(requiredMuseAsset)) {
+      throw new Error(`muse install missed asset: ${requiredMuseAsset}`);
+    }
+  }
+  const museDoctor = JSON.parse(run(["muse", "doctor", "--skills-dir", museSkillsRoot], museSkillsRoot));
+  if (!museDoctor.ok || !museDoctor.coordinator?.declaresProteus || museDoctor.missingSkills?.length !== 0) {
+    throw new Error("muse doctor did not detect installed Proteus Muse support");
+  }
+  if (fs.existsSync(path.join(museSkillsRoot, ".vros"))) {
+    throw new Error("muse install/doctor created target memory state");
   }
 
   fs.mkdirSync(path.join(legacyRoot, ".vros"), { recursive: true });

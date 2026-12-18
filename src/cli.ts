@@ -38,6 +38,7 @@ import {
 } from "./chimera";
 import { defaultGlobalScopeFromTarget, GlobalMemoryDb, globalMemoryLocation } from "./global-memory";
 import { observeTarget } from "./observe";
+import { doctorMuseSupport, installMuseSupport } from "./muse";
 import { doctorOpenCodeSupport, installOpenCodeSupport } from "./opencode";
 import { planRound, renderRoundPlan } from "./planner";
 import { renderAgentPrompt } from "./prompts";
@@ -76,6 +77,10 @@ function main(): void {
   }
   if (command === "opencode") {
     cmdOpenCode(subcommand, parsed);
+    return;
+  }
+  if (command === "muse") {
+    cmdMuse(subcommand, parsed);
     return;
   }
 
@@ -241,6 +246,20 @@ function cmdOpenCode(subcommand: string | undefined, parsed: ParsedArgs): void {
       return;
     default:
       throw new Error("Usage: proteus opencode install|doctor [--root <path> | --global] [--force]");
+  }
+}
+
+function cmdMuse(subcommand: string | undefined, parsed: ParsedArgs): void {
+  const skillsDir = getString(parsed, "skills-dir");
+  switch (subcommand) {
+    case "install":
+      console.log(JSON.stringify({ ok: true, ...installMuseSupport({ skillsDir, force: getBoolean(parsed, "force") }) }, null, 2));
+      return;
+    case "doctor":
+      console.log(JSON.stringify(doctorMuseSupport({ skillsDir }), null, 2));
+      return;
+    default:
+      throw new Error("Usage: proteus muse install|doctor [--skills-dir <path>] [--force]");
   }
 }
 
@@ -1685,6 +1704,8 @@ Usage:
   proteus merge --root <dest-root> --source <source-root|.vros|memory.sqlite> [--sources a,b] [--dry-run]
   proteus opencode install [--root <path> | --global] [--force]
   proteus opencode doctor [--root <path> | --global]
+  proteus muse install [--skills-dir <path>] [--force]
+  proteus muse doctor [--skills-dir <path>]
   proteus chimera config init|show|disable [--opencode-command <cmd>] [--server-url <url>] [--model <provider/model>] [--variant <variant>] [--timeout <seconds|0>]
   proteus chimera doctor [--root <path>]
   proteus chimera stop-server [--root <path>]
@@ -1753,6 +1774,16 @@ OpenCode support:
   proteus opencode doctor [--root <path> | --global] checks the generated
   opencode.json, MCP wiring, skills, agents, and command for the matching
   scope. Proteus targets OpenCode Desktop; it does not check for a CLI.
+
+Muse support:
+  proteus muse install writes the Proteus coordinator and specialist skills
+  into Muse's custom-skills directory (~/workspace/custom-skills by
+  default, or --skills-dir <path>), plus research templates and a generated
+  runtime pointer. The Muse coordinator drives this CLI and delegates
+  specialist fronts to Muse subagents; there is no MCP wiring or Chimera
+  requirement on this surface.
+  proteus muse doctor [--skills-dir <path>] checks the installed skills,
+  the runtime CLI path, and the Node.js version.
 `);
 }
 
